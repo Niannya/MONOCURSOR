@@ -1,0 +1,43 @@
+# Game files and local artwork are not part of the source distribution.
+/MONOMOON/
+/cursors/
+/moon-source/*
+!/moon-source/make-cursors.ps1
+/moon-states.html
+/preview.html
+*.cur
+*.ani
+*.pck
+
+# Measurements, local build records and backups
+/Results/
+/Phase1/receipt/
+/Phase1.saved/
+Monocursor-results*.csv
+
+# Visual Studio / Windows builds
+.vs/
+obj/
+bin/
+x64/
+Debug/
+Release/
+*.exe
+*.dll
+*.obj
+*.res
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.suo
+*.user
+*.VC.db
+*.VC.opendb
+Thumbs.db
+Desktop.ini
+
+# Local settings
+.env
+.env.*
+!.env.example
