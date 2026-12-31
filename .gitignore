@@ -1,15 +1,17 @@
-# Game files and local artwork are not part of the source distribution.
+# Private inputs, previews, measurements, backups and build output.
 /MONOMOON/
+/local/
+/out/
+
+# Also protect old checkout layouts.
 /cursors/
-/moon-source/*
-!/moon-source/make-cursors.ps1
+/moon-source/
 /moon-states.html
 /preview.html
 *.cur
 *.ani
 *.pck
 
-# Measurements, local build records and backups
 /Results/
 /Phase1/receipt/
 /Phase1.saved/

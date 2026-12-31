@@ -69,8 +69,8 @@ struct Moon {
     }
 };
 
-// The surface is created only in modes 3/4. A move is one DirectComposition
-// transaction; there is no CPU bitmap redraw or polling loop per frame.
+// CursorLab moves the visual. The desktop client leaves it at (0,0) and
+// moves the cursor-sized host. Neither path redraws the bitmap per move.
 class MoonLayer {
     ComPtr<ID3D11Device> gpu;
     ComPtr<IDCompositionDevice> device;

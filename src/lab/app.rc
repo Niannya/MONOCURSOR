@@ -1,5 +1,5 @@
 #include <windows.h>
 
 // Keep a single copy of the original CUR in the executable. Both paths use it.
-101 RCDATA "..\\cursors\\Moon-Cyan-Tip.cur"
-1 RT_MANIFEST "app.manifest"
+101 RCDATA "local\\cursors\\Moon-Cyan-Tip.cur"
+1 RT_MANIFEST "src\\lab\\app.manifest"

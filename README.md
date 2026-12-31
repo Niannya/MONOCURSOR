@@ -1,26 +1,25 @@
 # MONOCURSOR
 
-一个 Windows 月牙光标实验。第一阶段用同一张贴图和同一个点击热点，对比 Windows 原生光标与 DirectComposition 实时跟随的开销和手感。
+Windows 桌面月牙指针。**MONOCURSOR** 在桌面运行，**CursorLab** 只在窗口内比较原生与实时渲染。两者独立，不需要游戏进程。
 
-## 第一阶段：CursorLab
+## 在本机使用
 
-| 键 | 模式 |
-| --- | --- |
-| 1 | 当前 Windows 指针，作为基线 |
-| 2 | Windows 原生月牙 |
-| 3 | D3D11 + DirectComposition 实时月牙 |
-| 4 | 上方原生、下方实时，横向移动观察两者是否错位 |
+- 双击 `out\MONOCURSOR.exe`。右键托盘月牙切换模式。要排查遮挡，选[开始静默诊断（60 秒）](Docs/Desktop.md#静默诊断)，复现后选「停止并保存」。
+- **Ctrl + Alt + M** 暂停 / 继续，**Ctrl + Alt + Shift + M** 退出并恢复。异常时见[恢复步骤](Docs/Desktop.md#恢复指针)。
+- 只比较性能：先退出桌面版，再打开 `out\CursorLab.exe`。按 **1–4** 切模式，**空格**采集，**S** 导出，**Esc** 退出。
 
-光标仅在测试窗口的网格内切换，不修改系统指针方案。按空格采集约 15 秒的进程 CPU、内存和移动消息统计，按 S 导出 CSV，按 Esc 退出。位置提交频率不等于显示帧率，也不代表端到端延迟。
+实时模式使用光标大小的透传窗口，遇到任务栏或可能遮住月牙的上层窗口时临时用 Windows 原生月牙。文本、手形、调整大小和应用自定义指针不强制替换。当前版本是静态月牙，桌面兼容性仍需实测。
 
 ## 从源码构建
 
-需要 Windows x64、Visual Studio 2022 的「使用 C++ 的桌面开发」工具和 Windows SDK。
+Windows x64，Visual Studio 2022 的「使用 C++ 的桌面开发」组件和 Windows SDK。仓库只分发源码。先按[构建与素材约定](Docs/Development.md)准备自有的 `local\cursors\Moon-Cyan-Tip.cur`。
 
-1. 自备有使用权的光标资源。仓库不分发游戏文件、贴图或生成的光标。
-2. 将光标放在 `cursors/Moon-Cyan-Tip.cur`。当前读取器要求按 32、48、64 像素的顺序包含三档 32 位未压缩 BGRA 位图，带透明遮罩，不使用 PNG 压缩。
-3. 在仓库根目录运行 `.\Phase1\build.cmd`，然后启动 `.\Phase1\CursorLab.exe`。光标会在编译时嵌入程序，运行时不依赖游戏。
+```powershell
+.\build.cmd        # 桌面版和 Restore.cmd
+.\build.cmd lab    # 仅对比工具
+.\build.cmd all    # 两者都构建，输出到 out
+```
 
-也可用 `moon-source/make-cursors.ps1` 生成符合要求的光标：自备一张 128×32 的透明无损 WebP，按水平方向排四格，每格 32×32，第二格是测试用月牙。保存为 `moon-source/moon.webp`，在支持 WebP 解码的 Windows PowerShell 环境运行脚本。脚本使用固定文件名，已有同名光标时请先另存备份。
+源码按用途放在 `src/desktop`、`src/lab`、`src/common`。工具在 `tools/`，阶段进度写入文档；`local/` 与 `out/` 不进入版本库。
 
-详细操作见 [第一阶段测试说明](Phase1/README.md)。
+[文档清单](Docs/README.md) · [桌面操作](Docs/Desktop.md) · [对比实验](Docs/CursorLab.md) · [验收清单](Docs/Testing.md) · [变更记录](Docs/Changes.md)

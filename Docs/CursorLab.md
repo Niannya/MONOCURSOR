@@ -1,6 +1,6 @@
-# MONOCURSOR 01　|　原生与实时月牙对比
+# CursorLab · 原生与实时月牙对比
 
-双击 **CursorLab.exe**，建议把窗口最大化。无需安装、管理员权限、游戏或外置素材。把鼠标放在深浅两色的网格里，用数字键切换；移到网格外恢复普通指针。按 Esc 退出。
+先退出桌面版以免干扰基线，再双击 **out\CursorLab.exe**，建议把窗口最大化。无需安装、管理员权限、游戏或外置素材。把鼠标放在深浅两色的网格里，用数字键切换；移到网格外恢复普通指针。按 Esc 退出。
 
 ## 四种模式
 
@@ -44,4 +44,6 @@
 - **main.cpp**：单窗口消息循环、模式控制与测试板。用移动消息唤醒，读取最新屏幕位置，转换为客户区坐标；没有持续轮询。仅在自己的客户区使用 [SetCursor](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-setcursor)。
 - **moon.h**：原生路径与实时路径共用内嵌 CUR。模式 3/4 按需创建设备，上传静态小贴图一次，移动只更新视觉层偏移并 [Commit](https://learn.microsoft.com/windows/win32/api/dcomp/nf-dcomp-idcompositiondevice-commit)，不重复上传整屏。离开 3/4 释放合成资源。硬件设备启动或提交失败会提示错误并回退到原生模式。
 - **measure.h**：只测当前进程；每秒采样内存、累计整轮进程 CPU 时间。模式 1/2 仍然有同一套窗口、输入和采样开销，不等于系统光标单独运行。阶段一测的是**静态月牙实时跟随**，不包含桌面覆盖窗口、粒子、光晕和持续动画。
-- 重新构建：需 MSVC x64、Windows SDK 和相邻的 cursors/Moon-Cyan-Tip.cur；运行 build.cmd。输出是独立的 x64 Release 程序。关闭程序即可结束实验，不需要恢复 Windows 指针方案。
+- 重新构建：在仓库根目录运行 `.\build.cmd lab`。主程序和测量代码位于 [src/lab](../src/lab/)，共用 [moon.h](../src/common/moon.h)。关闭对比台即可结束实验，无需恢复系统指针。
+
+建议把 CSV 另存为 `local/Results/日期-模式-静止或移动.csv`，不要覆盖原记录。桌面版移动的是整个小窗口，且有独立恢复进程和遮挡判断，不能用这里的结果代替[桌面验收](Testing.md)。

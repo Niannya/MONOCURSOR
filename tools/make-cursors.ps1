@@ -1,10 +1,11 @@
-# Windows / PowerShell. Input: the lossless four-frame sprite next to this file.
+# Windows / PowerShell. Input: local/moon-source/moon.webp in the project.
 # This script reads no game files and changes no system settings.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationCore
 
-$source = Join-Path $PSScriptRoot 'moon.webp'
-$target = Join-Path (Split-Path -Parent $PSScriptRoot) 'cursors'
+$local = Join-Path (Split-Path -Parent $PSScriptRoot) 'local'
+$source = Join-Path $local 'moon-source\moon.webp'
+$target = Join-Path $local 'cursors'
 $decoder = [Windows.Media.Imaging.BitmapDecoder]::Create(
     [Uri]$source, [Windows.Media.Imaging.BitmapCreateOptions]::PreservePixelFormat,
     [Windows.Media.Imaging.BitmapCacheOption]::OnLoad)
