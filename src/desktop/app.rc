@@ -1,3 +1,9 @@
 #include <windows.h>
 101 RCDATA "local\\cursors\\Moon-Cyan-Tip.cur"
+102 RCDATA "local\\cursors\\Moon-Gold-Tip.cur"
+103 RCDATA "local\\cursors\\Moon-Ruby-Tip.cur"
+104 RCDATA "local\\cursors\\Moon-Pink-Tip.cur"
+105 RCDATA "local\\moon-source\\star-particle.bgra"
 1 RT_MANIFEST "src\\desktop\\app.manifest"
+106 RCDATA "local\\moon-source\\moon-fx.alpha"
+107 RCDATA "local\\moon-source\\point-light.r8"

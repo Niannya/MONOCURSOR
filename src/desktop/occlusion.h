@@ -1,12 +1,13 @@
 #pragma once
 #include <dwmapi.h>
 #include <vector>
+#include "shell_probe.h"
 
 // A topmost window can still be behind another topmost window. Cache
 // rectangles at maintenance cadence, not at the mouse's polling rate.
 class Occlusion {
 public:
-    enum class Hit { None, Taskbar, Window, Settling };
+    enum class Hit { None, Taskbar, Window, Shell, Settling };
 private:
     struct Candidate {
         HWND window;
@@ -17,6 +18,9 @@ private:
     };
     std::vector<Candidate> areas;
     HWND matched=nullptr;
+    shellprobe::Detector shell;
+    HWND shellHit=nullptr;
+    RECT shellBounds{};
     ULONGLONG refreshAt=0, resumeAt=0;
 
     void add(HWND w, Hit kind) {
@@ -51,13 +55,17 @@ private:
         }
     }
 public:
-    void reset() { refreshAt=resumeAt=0; areas.clear(); matched=nullptr; }
+    void reset() { refreshAt=resumeAt=0; areas.clear(); matched=shellHit=nullptr; }
     HWND matchedWindow() const { return matched; }
-    Hit check(HWND surface, RECT sprite) {
+    Hit check(HWND surface, RECT sprite,POINT point) {
         matched=nullptr;
         const ULONGLONG now=GetTickCount64();
         if (now>=refreshAt) {
             snapshot(surface);
+            // A shell flyout need not be a peer of our topmost window.
+            // Do not require foreground activation: a toast may never take it.
+            HWND target=shellprobe::at(point,surface).window;
+            shellHit=shell.host(target) && GetWindowRect(target,&shellBounds) ? target : nullptr;
             refreshAt=now+40;
         }
         // Latch the native cursor briefly over a boundary. Only the release
@@ -76,6 +84,11 @@ public:
             matched=area.window;
             resumeAt=now+120;
             return area.kind;
+        }
+        if(shellHit && PtInRect(&shellBounds,point)) {
+            matched=shellHit;
+            resumeAt=now+120;
+            return Hit::Shell;
         }
         if (now<resumeAt) return Hit::Settling;
         resumeAt=0;

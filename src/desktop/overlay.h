@@ -1,10 +1,12 @@
 #pragma once
 #include "../common/moon.h"
 #include "occlusion.h"
+#include <cmath>
+#include "lunar_motion.h"
+#include "lunar_effects.h"
 
-// A cursor-sized popup, never a monitor-sized window. Its visual stays at
-// (0,0), so the compositor cannot show a new window origin with an old
-// sprite offset. Moving the popup must never reorder the shell's windows.
+// Allow the world sprite to rotate about its tip within a fixed margin.
+// Moving the popup must never reorder the shell's windows.
 class Overlay {
 public:
     enum class Route { Live, Native, Other, Hidden, Unavailable, Failed };
@@ -22,7 +24,19 @@ private:
     Occlusion::Hit cover=Occlusion::Hit::None;
     HCURSOR arrow=nullptr;
     bool shown=false;
-
+    int padding=0,selected=-1;
+    bool animate() {
+        if(selected!=motion.index()) {
+            selected=motion.index();
+            if(FAILED(layer.selectFrame(selected))) return false;
+        }
+        float angle,scale;
+        motion.evaluate(angle,scale);
+        const float c=scale*std::cos(angle),s=scale*std::sin(angle);
+        const float x=moon.hot.x+.5f,y=moon.hot.y+.5f;
+        const D2D_MATRIX_3X2_F matrix{c,s,-s,c,x-c*x+s*y,y-s*x-c*y};
+        return SUCCEEDED(layer.pose(matrix));
+    }
     static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b) {
         switch(m) {
         case WM_NCHITTEST: return HTTRANSPARENT;
@@ -61,14 +75,27 @@ private:
             if(!SetWindowPos(window,nullptr,cx,cy,1,1,placement)) return false;
         }
         UINT dpi=GetDpiForWindow(window);
-        const int previous=moon.side;
-        if (!dpi || !moon.load(dpi)) return false;
-        if (!SetWindowPos(window,nullptr,0,0,moon.side,moon.side,placement|SWP_NOMOVE))
-            return false;
-        if ((!layer.ready() || moon.side!=previous) && FAILED(layer.init(window,moon)))
-            return false;
+        const int factor=Moon::worldScale(r);
+        padding=LunarEffects::margin*factor;
+        const int size=32*factor+2*padding;
+        if(!dpi || !SetWindowPos(window,nullptr,0,0,size,size,placement|SWP_NOMOVE)) return false;
+        if(!layer.ready() || moon.side!=32*factor ) {
+            constexpr int ids[]={102,101,103,104};
+            for(int i=0;i<4;++i) {
+                Moon temp;
+                Moon& image=i ? temp : moon;
+                if(!i) image.side=0;
+                if(!image.load(96,ids[i],factor,true)) return false;
+                if(!i && FAILED(layer.init(window,image))) return false;
+                if(FAILED(layer.cacheFrame(i,image))) return false;
+            }
+            if(!effects.init(layer,factor)) return false;
+            selected=-1;
+            motion.changed=true;
+            if(!animate()) return false;
+        }
         bool submitted=false;
-        if (FAILED(layer.place({0,0},submitted))) return false;
+        if(FAILED(layer.place({padding,padding},submitted))) return false;
         bounds=r;
         monitor=display;
         displayDpi=dpi;
@@ -90,9 +117,16 @@ public:
     bool refreshArrow() { arrow=LoadCursorW(nullptr,IDC_ARROW); return arrow!=nullptr; }
     void invalidateDisplay() { monitor=nullptr; }
     HWND surfaceWindow() const { return window; }
+    LunarEffects effects;
+    bool animating() const { return motion.moving() || effects.active(); }
+    LunarMotion motion;
+    bool acceptsClick() const { return shown && layer.ready(); }
     HWND matchedWindow() const { return occlusion.matchedWindow(); }
     Occlusion::Hit coverKind() const { return cover; }
     void hide() {
+        effects.reset();
+        if(motion.down) motion.red=false;
+        if(shown || motion.moving() || motion.down) motion.reset();
         if (shown) {
             ShowWindow(window,SW_HIDE);
             shown=false;
@@ -105,7 +139,7 @@ public:
         window=nullptr;
         monitor=nullptr;
     }
-    Route update(bool maintenance) {
+    Route update(bool maintenance,bool frame=false) {
         CURSORINFO ci{};
         ci.cbSize=sizeof ci;
         if (!GetCursorInfo(&ci)) {
@@ -130,15 +164,23 @@ public:
             if (!attach(display)) return Route::Failed;
         }
         const POINT origin{p.x-moon.hot.x,p.y-moon.hot.y};
-        cover=occlusion.check(window,{origin.x,origin.y,origin.x+moon.side,origin.y+moon.side});
+        cover=occlusion.check(window,{origin.x,origin.y,origin.x+moon.side,origin.y+moon.side},p);
         // Keep the old layer until the keeper confirms a visible replacement.
         if (cover!=Occlusion::Hit::None) return Route::Native;
+        motion.movement(!shown || origin.x!=last.x || origin.y!=last.y);
+        if(shown && (origin.x!=last.x || origin.y!=last.y)) effects.moved();
+        if(frame || motion.changed || !shown || (maintenance && effects.flickerDue())) {
+            if(!effects.draw(layer,p,moon.side/32,motion.index()) || !animate()) return Route::Failed;
+        }
+        // Raw input can move the host several times between two simulation ticks.
+        else if((origin.x!=last.x || origin.y!=last.y) && !effects.compensate(layer,p))
+            return Route::Failed;
         const bool reveal=!shown || (maintenance && (!IsWindowVisible(window) || IsIconic(window)));
         if (!reveal && origin.x==last.x && origin.y==last.y) return Route::Live;
         if (reveal && IsIconic(window)) ShowWindow(window,SW_SHOWNOACTIVATE);
         UINT flags=placement|SWP_NOSIZE|SWP_NOSENDCHANGING;
         if (reveal) flags|=SWP_SHOWWINDOW;
-        if (!SetWindowPos(window,nullptr,origin.x,origin.y,0,0,flags)) return Route::Failed;
+        if (!SetWindowPos(window,nullptr,origin.x-padding,origin.y-padding,0,0,flags)) return Route::Failed;
         last=origin;
         shown=true;
         return Route::Live;

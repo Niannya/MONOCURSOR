@@ -15,9 +15,9 @@ constexpr auto title=L"MONOCURSOR";
 constexpr auto ownerClass=L"Monocursor.2A.Controller";
 constexpr auto mutexName=L"Local\\Niannya.Monocursor.2A";
 constexpr UINT trayMessage=WM_APP+41;
-constexpr UINT_PTR heartbeat=1, refresh=2, diagnosis=3;
+constexpr UINT_PTR heartbeat=1, refresh=2, diagnosis=3, animation=4;
 constexpr int toggleKey=1, exitKey=2;
-enum MenuCommand : UINT { ChooseLive=101, ChooseNative, Inspect, StopTrace, OpenLogs, Toggle, Quit };
+enum MenuCommand : UINT { ChooseLive=101, ChooseNative, Inspect, StopTrace, OpenLogs, Toggle, Quit, Motion, Effects, Ignite, Hover };
 
 // Exclude the Windows shell and ordinary maximized windows. A borderless
 // foreground app covering the monitor gets its normal system cursor back.
@@ -53,6 +53,7 @@ class Desktop {
     Mode preferred=Mode::Live, actual=Mode::Paused;
     // Temporary coverage does not change the user's choice or tear down D3D.
     bool enabled=true, nativeCover=false;
+    bool ticking=false;
     Overlay::Route lastRoute=Overlay::Route::Unavailable;
     SilentTrace trace;
 
@@ -93,8 +94,8 @@ class Desktop {
     }
     bool input(bool on) {
         if (on==listening) return true;
-        // Read only a wake-up notification for the mouse usage. Motion is
-        // always the system position, never accumulated raw deltas or clicks.
+        // Motion always uses the system position. Only optional click
+        // feedback needs button transitions, never accumulated raw deltas.
         const DWORD flags=on ? RIDEV_INPUTSINK : RIDEV_REMOVE;
         RAWINPUTDEVICE mouse{1,2,flags,on ? wnd : nullptr};
         if(!RegisterRawInputDevices(&mouse,1,sizeof mouse)) return false;
@@ -103,6 +104,8 @@ class Desktop {
     }
     void stopRendering() {
         KillTimer(wnd,refresh);
+        KillTimer(wnd,animation);
+        ticking=false;
         input(false);
         overlay.stop();
         nativeCover=false;
@@ -140,14 +143,19 @@ class Desktop {
             automatic ? L"fullscreen" : L"pause");
         if(actual==Mode::Live) {
             if (!overlay.refreshArrow()) { failClosed(); return; }
+            overlay.motion.returnToWorld();
             follow(true);
         }
         if(trace.active()) trace.sample(actual,lastRoute,overlay,nativeCover);
         if (!closing) notify(note);
     }
-    void follow(bool maintenance=false) {
+    void follow(bool maintenance=false,bool frame=false) {
         if(closing || changing || actual!=Mode::Live) return;
-        lastRoute=overlay.update(maintenance);
+        lastRoute=overlay.update(maintenance,frame);
+        if(overlay.animating() && !ticking) {
+            ticking=SetTimer(wnd,animation,15,nullptr)!=0;
+            if(!ticking) overlay.motion.reset();
+        }
         if(lastRoute==Overlay::Route::Failed) {
             if(trace.active()) trace.sample(actual,lastRoute,overlay,nativeCover);
             preferred=Mode::Native;
@@ -177,6 +185,17 @@ class Desktop {
         trace.start(wnd,diagnosis);
         trace.sample(actual,lastRoute,overlay,nativeCover);
     }
+    void clickFeedback(HRAWINPUT packet) {
+        if(popup || closing || changing || actual!=Mode::Live || nativeCover || !overlay.acceptsClick()) return;
+        RAWINPUT data{};
+        UINT size=sizeof data;
+        if(GetRawInputData(packet,RID_INPUT,&data,&size,sizeof(RAWINPUTHEADER))==UINT(-1) ||
+           data.header.dwType!=RIM_TYPEMOUSE) return;
+        const auto buttons=data.data.mouse.usButtonFlags;
+        if(!(buttons&(RI_MOUSE_LEFT_BUTTON_DOWN|RI_MOUSE_LEFT_BUTTON_UP))) return;
+        overlay.motion.click((buttons&RI_MOUSE_LEFT_BUTTON_UP)==0);
+        follow(false,true);
+    }
     void toggle() {
         enabled=!enabled;
         automatic=enabled && !suspended && !locked && fullscreen();
@@ -202,6 +221,10 @@ class Desktop {
         AppendMenuW(m,MF_STRING,ChooseNative,L"原生月牙   ·   Windows");
         CheckMenuRadioItem(m,ChooseLive,ChooseNative,
             preferred==Mode::Live?ChooseLive:ChooseNative,MF_BYCOMMAND);
+        AppendMenuW(m,MF_STRING|(overlay.motion.enabled ? MF_CHECKED : 0),Motion,L"实时 · 原版按下与松开动画");
+        AppendMenuW(m,MF_STRING|(overlay.motion.red ? MF_CHECKED : 0),Ignite,L"实时 · 点燃红月（下次松开熄灭）");
+        AppendMenuW(m,MF_STRING|(overlay.motion.hover ? MF_CHECKED : 0),Hover,L"实时 · 停留时模拟悬停");
+        AppendMenuW(m,MF_STRING|(overlay.effects.enabled ? MF_CHECKED : 0),Effects,L"实时 · 粒子与光晕");
         AppendMenuW(m,MF_SEPARATOR,0,nullptr);
         if(trace.active()) AppendMenuW(m,MF_STRING,StopTrace,L"正在静默诊断 · 停止并保存");
         else AppendMenuW(m,actual==Mode::Paused ? MF_GRAYED|MF_STRING : MF_STRING,Inspect,
@@ -229,6 +252,21 @@ class Desktop {
             enabled=true;
             automatic=fullscreen();
             apply(true);
+        } else if(cmd==Motion) {
+            overlay.motion.enabled=!overlay.motion.enabled;
+            overlay.motion.reset();
+            follow();
+        } else if(cmd==Ignite) {
+            overlay.motion.red=!overlay.motion.red;
+            overlay.motion.reset();
+            follow();
+        } else if(cmd==Hover) {
+            overlay.motion.hover=!overlay.motion.hover;
+            overlay.motion.reset();
+            follow();
+        } else if(cmd==Effects) {
+            overlay.effects.enabled=!overlay.effects.enabled;
+            follow(false,true);
         } else if(cmd==Inspect) {
             inspect();
         } else if(cmd==StopTrace) {
@@ -257,7 +295,7 @@ public:
         preferred=initial;
         taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");
         Moon art;
-        if(!art.load(96)) return false;
+        if(!art.load(96,102)) return false;
         ICONINFO info{};
         if (GetIconInfo(art.handle,&info)) {
             info.fIcon=TRUE;
@@ -288,10 +326,15 @@ public:
         switch(m) {
         case WM_INPUT:
             follow();
+            clickFeedback(reinterpret_cast<HRAWINPUT>(b));
             return DefWindowProcW(w,m,a,b);
         case WM_TIMER:
             if(a==heartbeat) onHeartbeat();
             if(a==refresh) follow(true);
+            if(a==animation) {
+                if(overlay.animating()) follow(false,true);
+                if(!overlay.animating()) { KillTimer(w,animation); ticking=false; }
+            }
             if(a==diagnosis && !closing && !changing)
                 trace.sample(actual,lastRoute,overlay,nativeCover);
             return 0;

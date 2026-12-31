@@ -16,14 +16,18 @@
 ## 跟随和遮挡
 
 1. 实时模式用 WM_INPUT 唤醒，不累计相对位移；通过 [GetCursorInfo](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getcursorinfo) 取位置、可见状态和句柄。40 ms 维护定时器负责静止时的换形、设备与窗口变化，并非把运动限制到 25 帧。
-2. [Overlay](../src/desktop/overlay.h)使用不激活、鼠标穿透的光标大小窗口。内容固定在原点，窗口左上角 = 屏幕指针 − 当前档热点。移动时保持 SWP_NOZORDER；只在创建时设置 WS_EX_TOPMOST，不周期性提到最前，不把窗口铺满屏幕。
+2. [Overlay](../src/desktop/overlay.h)使用不激活、鼠标穿透的光标大小窗口。内容固定在原点，窗口左上角 = 屏幕指针 − 当前档热点 − 旋转留白。四张贴图在设备初始化或换档时预上传，切色复用已有表面，旋转和缩放以热点为中心。遮挡判断仍以未旋转的画布为准。移动时保持 SWP_NOZORDER；只在创建时设置 WS_EX_TOPMOST，不周期性提到最前，不把窗口铺满屏幕。
 3. **为什么部分窗口会盖住月牙？** [Windows 窗口层级](https://learn.microsoft.com/en-us/windows/win32/winmsg/window-features#z-order)允许多个置顶窗口同时存在。透明箭头本身没有可见像素，实时小窗口一旦被盖住，光标就可能看不见。另一种情况是应用选择了自己的光标，程序按设计隐藏图层。只凭应用名称无法区分两者。
-4. [Occlusion](../src/desktop/occlusion.h)按约 40 ms 的最短间隔更新候选矩形。包含主、副任务栏和沿 [GW_HWNDPREV](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getwindow) 找到的上层窗口。遍历有上限（16 个副任务栏、128 个上层窗口）。排除隐藏、最小化、空矩形、已知整体透明和 DWM 隐藏的候选。鼠标移动时比较整个月牙外框，不等到上尖也被盖住才切换。
+4. [Occlusion](../src/desktop/occlusion.h)按约 40 ms 的最短间隔更新候选矩形。包含主、副任务栏和沿 [GW_HWNDPREV](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getwindow) 找到的上层窗口。遍历有上限（16 个副任务栏、128 个上层窗口）。排除隐藏、最小化、空矩形、已知整体透明和 DWM 隐藏的候选。鼠标移动时比较整个月牙外框，不等到斜星左上尖端也被盖住才切换。
 5. 命中时先让恢复进程装入原生月牙，再隐藏图层。离开时有 4 像素余量，从最近一次命中起等待至少 120 ms 才恢复；先定位显示小窗口，再切回透明箭头。等待只控制路径转换，不延迟原生指针移动。只在路径变化时请求切换，避免每条移动消息都写系统指针。
 
 这是几何估计，不读取屏幕内容。不规则透明区域可能多触发原生显示，快速弹窗可能先于缓存刷新，特殊合成层也可能不在候选中。跨进程交接耗时和边缘闪动仍需手测。
 
 ## 静默诊断的观测边界
+
+实时路径在原有约 40 ms 的候选刷新时额外查询热点命中的系统宿主。不要求通知取得焦点。原候选未命中时才使用该宿主回退，仍沿用原来的恢复等待。不开诊断也有效。不会写入窗口分带或反复置顶。
+
+诊断 v2 使用 [GetCursorPos](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getcursorpos) 独立定位，失败时使用成功的 GetCursorInfo 结果，结构体大小不再用于判断成功。常规命中失败时尝试 [WindowFromPhysicalPoint](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-windowfromphysicalpoint)，最后才标注明确的矩形估计。诊断额外查找 CoreWindow 和 XAML 窗口，记录前台、命中子窗口及相关候选的进程名和类，不采集通知内容。GetWindowBand 是可选的非公开只读查询，缺失时记 ?，结果不参与回退。
 
 - [SilentTrace](../src/desktop/diagnostics.h) 默认不工作。托盘命令启动独立的 50 ms 诊断定时器，复用既有消息循环，不改变 40 ms 维护周期，不调用跟随或重新置顶。仅在交接时额外记录切换前后与耗时。采样会增加少量工作，测常态性能时关闭。
 - `match` 来自原遮挡判断的首个命中项，不重新选取；`hit` 是 [WindowFromPoint](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-windowfrompoint) 返回窗口的顶层祖先，跳过隐藏或禁用窗口。以 [GetTopWindow](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-gettopwindow) 为起点，按当前顺序最多查看 256 个顶层窗口，仅保存相关窗口的信息。快照发生在决策后，窗口可能已改变、消失或超出遍历范围。

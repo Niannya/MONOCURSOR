@@ -8,11 +8,11 @@ Windows 桌面月牙指针。**MONOCURSOR** 在桌面运行，**CursorLab** 只�
 - **Ctrl + Alt + M** 暂停 / 继续，**Ctrl + Alt + Shift + M** 退出并恢复。异常时见[恢复步骤](Docs/Desktop.md#恢复指针)。
 - 只比较性能：先退出桌面版，再打开 `out\CursorLab.exe`。按 **1–4** 切模式，**空格**采集，**S** 导出，**Esc** 退出。
 
-实时模式使用光标大小的透传窗口，遇到任务栏或可能遮住月牙的上层窗口时临时用 Windows 原生月牙。文本、手形、调整大小和应用自定义指针不强制替换。当前版本是静态月牙，桌面兼容性仍需实测。
+实时模式使用光标大小的透传窗口，遇到任务栏、开始菜单等可能遮住月牙的界面时临时用 Windows 原生月牙。文本、手形、调整大小和应用自定义指针不强制替换。默认黄月，按下左键切为青白强光，松开回黄。托盘可点燃红月、模拟悬停或关闭粒子与光晕。实时、原生及回退统一以斜星左上尖端点击。
 
 ## 从源码构建
 
-Windows x64，Visual Studio 2022 的「使用 C++ 的桌面开发」组件和 Windows SDK。仓库只分发源码。先按[构建与素材约定](Docs/Development.md)准备自有的 `local\cursors\Moon-Cyan-Tip.cur`。
+Windows x64，Visual Studio 2022 的「使用 C++ 的桌面开发」组件和 Windows SDK。仓库只分发源码。先按[构建与素材约定](Docs/Development.md)准备四种 Tip 光标和星形素材（仅构建对比台时只需 Cyan-Tip）。
 
 ```powershell
 .\build.cmd        # 桌面版和 Restore.cmd

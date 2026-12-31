@@ -71,7 +71,16 @@ inline int watch(int argc,LPWSTR* argv) {
     if (!GetProcessId(h[Owner]) || WaitForSingleObject(h[Owner],0)!=WAIT_TIMEOUT) return 2;
     Moon moon;
     Slot slot;
-    if (!moon.load(GetDpiForSystem())) { SetEvent(h[Failed]); return 2; }
+    auto loadNative=[&] {
+        POINT p{};
+        MONITORINFO mi{};
+        mi.cbSize=sizeof mi;
+        const int factor=GetCursorPos(&p) &&
+            GetMonitorInfoW(MonitorFromPoint(p,MONITOR_DEFAULTTONEAREST),&mi)
+            ? Moon::worldScale(mi.rcMonitor) : 1;
+        return moon.load(96,102,factor,true);
+    };
+    if (!loadNative()) { SetEvent(h[Failed]); return 2; }
     if (!SetEvent(h[Done])) return 2;
     for (;;) {
         DWORD signaled=WaitForMultipleObjects(Done,h.data(),FALSE,slot.backup ? leaseMs : INFINITE);
@@ -81,7 +90,7 @@ inline int watch(int argc,LPWSTR* argv) {
         bool ok=false;
         if (signaled==WAIT_OBJECT_0+Restore) ok=slot.restore();
         else if (signaled==WAIT_OBJECT_0+Live) ok=slot.install(Mode::Live,moon);
-        else if (signaled==WAIT_OBJECT_0+Native) ok=slot.install(Mode::Native,moon);
+        else if (signaled==WAIT_OBJECT_0+Native) ok=loadNative() && slot.install(Mode::Native,moon);
         else break;
         if (!SetEvent(h[ok ? Done : Failed])) break;
     }

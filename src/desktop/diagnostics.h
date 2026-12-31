@@ -19,6 +19,7 @@ class SilentTrace {
     Clock::time_point epoch{}, switchStart{};
     long long since=0;
     std::map<DWORD,Text> names;
+    unsigned total=0,direct=0,estimated=0,knownInside=0;
 
     long long elapsed() const {
         return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-epoch).count();
@@ -34,18 +35,7 @@ class SilentTrace {
     }
     const Text& processName(DWORD pid) {
         auto [it,inserted]=names.try_emplace(pid,L"?");
-        if(inserted && pid) {
-            HANDLE p=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
-            if(p) {
-                wchar_t path[1024]{};
-                DWORD n=static_cast<DWORD>(std::size(path));
-                if(QueryFullProcessImageNameW(p,0,path,&n)) {
-                    const auto slash=wcsrchr(path,L'\\');
-                    it->second=slash ? slash+1 : path;
-                }
-                CloseHandle(p);
-            }
-        }
+        if(inserted && pid) it->second=shellprobe::basename(pid);
         return it->second;
     }
     Text window(HWND w,int z) {
@@ -57,7 +47,11 @@ class SilentTrace {
         SetLastError(ERROR_SUCCESS);
         const LONG_PTR ex=GetWindowLongPtrW(w,GWL_EXSTYLE);
         const auto top=(!ex && GetLastError()) ? L"?" : (ex&WS_EX_TOPMOST ? L"1" : L"0");
+        DWORD cloak=0;
+        const auto cloaked=SUCCEEDED(DwmGetWindowAttribute(w,DWMWA_CLOAKED,&cloak,sizeof cloak))
+            ? std::to_wstring(cloak) : L"?";
         return L"{hwnd="+id(w)+L" pid="+std::to_wstring(pid)+L" exe="+quoted(processName(pid))+
+            L" hint="+shellprobe::role(processName(pid),cls)+L" band="+shellprobe::band(w)+L" cloak="+cloaked+
             L" class="+quoted(cls)+L" z="+(z<0 ? L"?" : std::to_wstring(z))+L" topmost="+top+
             L" visible="+(IsWindowVisible(w) ? L"1}" : L"0}");
     }
@@ -94,9 +88,11 @@ class SilentTrace {
         if(bmp) DeleteObject(bmp);
         return result;
     }
-    static Text cursorInfo(CURSORINFO& ci,bool probe) {
+    static Text cursorInfo(CURSORINFO& ci,bool probe,bool* success=nullptr) {
         ci.cbSize=sizeof ci;
-        if(!GetCursorInfo(&ci)) { ci={}; return L"cursor=unavailable"; }
+        const bool ok=GetCursorInfo(&ci)!=FALSE;
+        if(success) *success=ok;
+        if(!ok) return L"cursor=unavailable";
         Text s=L"cursor="+id(ci.hCursor)+L" flags="+std::to_wstring(ci.flags)+
             L" showing="+((ci.flags&CURSOR_SHOWING) ? L"1" : L"0")+
             L" suppressed="+((ci.flags&CURSOR_SUPPRESSED) ? L"1" : L"0")+
@@ -110,6 +106,7 @@ class SilentTrace {
         case Overlay::Route::Native:
             if(overlay.coverKind()==Occlusion::Hit::Taskbar) return L"taskbar";
             if(overlay.coverKind()==Occlusion::Hit::Window) return L"window";
+            if(overlay.coverKind()==Occlusion::Hit::Shell) return L"shell-hit";
             return L"settling";
         case Overlay::Route::Other: return L"other-cursor";
         case Overlay::Route::Hidden: return L"hidden";
@@ -142,7 +139,7 @@ class SilentTrace {
             FILE_ATTRIBUTE_NORMAL,nullptr);
         if(!active()) return false;
         status=name;
-        log=L"MONOCURSOR trace v1 | UTC "+status+L" | ms since start | z=0 front, ? unknown\r\n";
+        log=L"MONOCURSOR trace v2 | UTC "+status+L" | ms since start | z=0 front, ? unknown\r\n";
         return true;
     }
 public:
@@ -161,13 +158,19 @@ public:
             return;
         }
         epoch=Clock::now();
+        total=direct=estimated=knownInside=0;
     }
     void stop(const wchar_t* reason) {
         if(!active()) return;
         KillTimer(owner,timer);
         const auto now=elapsed();
         flushSpan(now);
-        log+=L"t_ms="+std::to_wstring(now)+L" stop="+reason+L"\r\n";
+        log+=L"samples="+std::to_wstring(total)+L" directHits="+std::to_wstring(direct)+
+            L" estimatedHits="+std::to_wstring(estimated)+L" missingHits="+std::to_wstring(total-direct-estimated)+
+            L" knownInside="+std::to_wstring(knownInside)+L"\r\n";
+        log+=L"t_ms="+std::to_wstring(now)+L" stop="+reason;
+        if(!wcscmp(reason,L"fullscreen")) log+=L" foreground="+window(GetForegroundWindow(),-1);
+        log+=L"\r\n";
         const int len=static_cast<int>(log.size());
         const int bytes=WideCharToMultiByte(CP_UTF8,0,log.data(),len,nullptr,0,nullptr,nullptr);
         std::string out="\xef\xbb\xbf";
@@ -191,26 +194,74 @@ public:
         CURSORINFO ci{};
         Text s=mode==Mode::Native ? L"mode=native route=native" : Text(L"mode=live route=")+decision(route,overlay);
         s+=nativeCover ? L" nativeCover=1 " : L" nativeCover=0 ";
-        s+=cursorInfo(ci,true);
+        bool read=false;
+        s+=cursorInfo(ci,true,&read);
+        POINT p{};
+        const bool pos=GetCursorPos(&p)!=FALSE;
+        if(!pos && read) p=ci.ptScreenPos;
+        const bool located=pos || read;
+        s+=pos ? L" pos=cursor-pos" : read ? L" pos=cursor-info" : L" pos=unavailable";
         const HWND surface=overlay.surfaceWindow();
         const HWND match=mode==Mode::Live && route==Overlay::Route::Native ? overlay.matchedWindow() : nullptr;
-        const HWND point=ci.cbSize ? WindowFromPoint(ci.ptScreenPos) : nullptr;
-        const HWND hit=point ? GetAncestor(point,GA_ROOT) : nullptr;
+        auto target=located ? shellprobe::at(p,surface) : shellprobe::Hit{};
+        const HWND fg=GetForegroundWindow();
         // An independent, bounded Z snapshot. The hit-test root, the cached
         // intersecting window and the actual foreground window can differ.
-        int zs=-1,zm=-1,zh=-1;
-        HWND w=(surface || match || hit) ? GetTopWindow(nullptr) : nullptr;
+        int zs=-1,zm=-1,zh=-1,zf=-1,zg=-1,zc=-1;
+        HWND geo=nullptr,candidate=nullptr;
+        HWND w=GetTopWindow(nullptr);
         for(int z=0;w && z<256;++z,w=GetWindow(w,GW_HWNDNEXT)) {
             if(w==surface) zs=z;
             if(w==match) zm=z;
-            if(w==hit) zh=z;
-            if((!surface || zs>=0) && (!match || zm>=0) && (!hit || zh>=0)) break;
+            if(w==target.window) zh=z;
+            if(w==fg) zf=z;
+            if(!located || w==surface || candidate || !IsWindowVisible(w) || IsIconic(w)) continue;
+            RECT bounds{};
+            if(!GetWindowRect(w,&bounds) || !PtInRect(&bounds,p)) continue;
+            DWORD cloaked=0;
+            if(SUCCEEDED(DwmGetWindowAttribute(w,DWMWA_CLOAKED,&cloaked,sizeof cloaked)) && cloaked) continue;
+            if(!geo) { geo=w; zg=z; }
+            DWORD pid=0;
+            wchar_t cls[128]{};
+            GetClassNameW(w,cls,128);
+            if(GetWindowThreadProcessId(w,&pid) && wcscmp(shellprobe::role(processName(pid),cls),L"other")) {
+                candidate=w;
+                zc=z;
+            }
         }
+        // Search shell classes independently if Z traversal missed a flyout.
+        // Evidence only: do not mistake the rectangle for an input target.
+        if(located && !candidate) {
+            for(auto cls:{L"Windows.UI.Core.CoreWindow",L"XamlExplorerHostIslandWindow"}) {
+                HWND peer=nullptr;
+                for(int i=0;i<32;++i) {
+                    peer=FindWindowExW(nullptr,peer,cls,nullptr);
+                    if(!peer) break;
+                    RECT bounds{};
+                    if(!IsWindowVisible(peer) || IsIconic(peer) || !GetWindowRect(peer,&bounds) ||
+                       !PtInRect(&bounds,p)) continue;
+                    DWORD cloak=0,pid=0;
+                    if(SUCCEEDED(DwmGetWindowAttribute(peer,DWMWA_CLOAKED,&cloak,sizeof cloak)) && cloak) continue;
+                    if(GetWindowThreadProcessId(peer,&pid) &&
+                       wcscmp(shellprobe::role(processName(pid),cls),L"other")) { candidate=peer; break; }
+                }
+                if(candidate) break;
+            }
+        }
+        ++total;
+        if(target.window) ++direct;
+        else if(geo) { target.window=geo; target.via=L"rect-estimate"; zh=zg; ++estimated; }
+        const HWND hit=target.window;
+        const HWND basis=match ? match : hit;
         RECT r{};
-        const auto inside=ci.cbSize && match && GetWindowRect(match,&r)
-            ? (PtInRect(&r,ci.ptScreenPos) ? L"1" : L"0") : L"?";
+        const auto inside=!located ? L"no-position" : !basis ? L"no-window" :
+            !GetWindowRect(basis,&r) ? L"no-rect" : PtInRect(&r,p) ? L"1" : L"0";
+        if(*inside==L'1' || *inside==L'0') ++knownInside;
         s+=L" surface="+window(surface,zs)+L" match="+window(match,zm)+L" inside="+inside+
-            L" hit="+window(hit,zh);
+            L" insideOf="+(match ? L"match" : hit ? L"hit" : L"none")+
+            L" hit="+window(hit,zh)+L" hitVia="+target.via+L" foreground="+window(fg,zf)+
+            L" geometry="+window(geo,zg)+L" shellCandidate="+window(candidate,zc);
+        if(target.leaf && target.leaf!=hit) s+=L" leaf="+window(target.leaf,-1);
         if(s==previous) return;
         flushSpan(now);
         since=now;

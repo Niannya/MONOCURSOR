@@ -41,7 +41,7 @@ out/                        可执行文件和 Restore.cmd，Git 忽略
 
 - [读取器](../src/common/moon.h)期望可信的 CUR：按 32、48、64 像素顺序恰好三档，每档是 40 字节 BITMAPINFOHEADER、未压缩 32 位 BGRA、底行优先的颜色平面及按 4 字节对齐的 1 位 AND 遮罩。热点写在目录项内。
 - 可选生成：自备 128×32 无损透明 WebP，四格横排，各 32×32，保存为 `local/moon-source/moon.webp`。在有 WebP 解码器的 Windows PowerShell 中执行 `.\tools\make-cursors.ps1`。文件已齐时跳过此步。
-- 脚本生成 Gold / Cyan / Ruby / Pink，各含 Tip（12,6）与 Notch（11,12）两套热点，按尺寸同比缩放。使用 CreateNew，已有文件会中止，可能只生成一部分。先另存全部同名文件再生成。当前只编入 Cyan-Tip。
+- 脚本生成 Gold / Cyan / Ruby / Pink，各含 Tip（12,6）与 Notch（11,12）两套热点，按尺寸同比缩放。使用 CreateNew，已有文件会中止，可能只生成一部分。先另存全部同名文件再生成。对比台只编入 Cyan-Tip。桌面目标还需 Gold、Ruby、Pink 的 Tip 文件，以及 local/moon-source/star-particle.bgra（64×64，直通 BGRA，顶行在前，无文件头）。将自备星图用 WPF BitmapDecoder 解码为 Bgra32，再以 256 字节行距 CopyPixels 即可。贴图和二进制仅本地使用。
 - 两个程序运行时都不读取素材目录。更换资源后需重新构建；共享头或资源格式有改动时要同时构建两者。
 
 ## 提交与交付检查
@@ -49,3 +49,7 @@ out/                        可执行文件和 Restore.cmd，Git 忽略
 1. 运行 `git status --short --untracked-files=all`、`git diff --check`，核对未跟踪的新文件和旧路径删除是否成对。只暂存本次相关的源码、文档、脚本及旧路径，不强制添加被忽略的文件。
 2. 更新[变更记录](Changes.md)，写清已编译与已实测的区别。按[验收表](Testing.md)记录环境和结果；不要把待验写成通过。
 3. 本机拷贝桌面版时保持 EXE 与 Restore.cmd 同目录。对比台只需自己的 EXE。不要打包 obj、快照、原始测试记录或游戏目录。EXE 已含图像，公开分发二进制前也要确认素材许可；源码与个人素材分开管理。
+
+桌面资源 106：local/moon-source/moon-fx.alpha，依次拼接 feathered-circle2、moon-normal-particles、flame-particle 的 128×128、3×3、21×23 单字节透明度平面（行优先，共 16876 字节）。同星粒资源一样仅本地保存。
+
+资源 107：local/moon-source/point-light.r8，原始 neutral_point_light.webp 解码后的红通道，256×256，行优先。仅保存在本机，打包进桌面程序。
